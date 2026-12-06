@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ky">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080d18">
+<title>TILYA AI PRO</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080d18;color:white;
+ font-family:Arial,sans-serif;
+ min-height:100vh;
+}
+.app{
+ width:100%;max-width:600px;
+ min-height:100vh;margin:auto;
+ padding:20px 16px;
+ display:flex;flex-direction:column;
+ background:linear-gradient(160deg,#101d36,#080d18);
+}
+header{text-align:center;padding:15px}
+.logo{
+ width:75px;height:75px;border-radius:25px;
+ margin:auto;background:linear-gradient(135deg,#56c8ff,#6556ff);
+ display:flex;align-items:center;justify-content:center;
+ font-size:38px;font-weight:bold;
+ box-shadow:0 0 35px #347bff66;
+}
+h1{letter-spacing:6px;margin:12px 0 5px}
+.sub{color:#8fa6c8;font-size:12px}
+.status{
+ padding:12px;border-radius:12px;
+ background:#172943;color:#75dcb2;
+ text-align:center;font-size:13px;margin:10px 0;
+}
+.progress{
+ height:5px;background:#26364f;
+ border-radius:10px;overflow:hidden;
+ margin:5px 0 12px;
+}
+#bar{
+ width:0%;height:100%;
+ background:#55baff;transition:width .2s;
+}
+.chat{
+ flex:1;min-height:300px;
+ max-height:52vh;overflow-y:auto;
+ padding:8px 0;
+}
+.msg{
+ padding:13px 15px;border-radius:17px;
+ margin:10px 0;line-height:1.55;
+ max-width:92%;white-space:pre-wrap;
+ overflow-wrap:anywhere;
+}
+.bot{background:#1b2a43;margin-right:auto}
+.user{background:#315bc2;margin-left:auto}
+.controls{margin-top:12px}
+select,input,button{
+ border:0;border-radius:13px;
+ padding:14px;font-size:15px;
+}
+select{
+ width:100%;background:#1b2a43;
+ color:white;margin-bottom:10px;
+}
+.entry{display:flex;gap:8px}
+input{
+ flex:1;min-width:0;
+ background:#1b2a43;color:white;
+}
+button{cursor:pointer;color:white;font-weight:bold}
+button:disabled{opacity:.5;cursor:default}
+.send{background:#4169e1}
+.mic{
+ width:72px;height:72px;border-radius:50%;
+ background:linear-gradient(135deg,#4a9cff,#654bff);
+ font-size:28px;display:block;
+ margin:15px auto;
+}
+.small{
+ background:#253650;color:#c6d7f5;
+ width:100%;margin-top:7px;
+}
+.tools{
+ display:grid;grid-template-columns:1fr 1fr;
+ gap:8px;margin-top:8px;
+}
+.tools button{background:#253650;font-size:13px}
+footer{
+ text-align:center;color:#627795;
+ font-size:11px;margin-top:18px;
+}
+.note{
+ color:#91a6c5;font-size:12px;
+ line-height:1.5;text-align:center;
+ margin:8px 0;
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<header>
+ <div class="logo">T</div>
+ <h1>TILYA AI</h1>
+ <div class="sub">PERSONAL ARTIFICIAL INTELLIGENCE PRO</div>
+</header>
+
+<div class="status" id="status">
+ ● AI моделин жүктөөгө даяр
+</div>
+
+<div class="progress">
+ <div id="bar"></div>
+</div>
+
+<div class="note" id="progressText">
+ Gemma 3 1B • WebGPU • KYRGYZ / RUSSIAN
+</div>
+
+<div class="chat" id="chat">
+ <div class="msg bot">
+ Салам! Мен TILYA AIмын.
+
+ Мен кыргызча жана орусча сүйлөшүүгө даярмын.
+ Алгач AI моделин жүктөп иштет.
+ </div>
+</div>
+
+<div class="controls">
+
+<select id="lang">
+ <option value="ky">Кыргыз тили</option>
+ <option value="ru">Русский язык</option>
+</select>
+
+<div class="entry">
+ <input id="message" placeholder="Сурооңду жаз...">
+ <button class="send" id="send">Жөнөт</button>
+</div>
+
+<button class="mic" id="mic">🎙️</button>
+
+<button class="small" id="load">
+ 🧠 GEMMA 3 1B — AI ИШТЕТҮҮ
+</button>
+
+<div class="tools">
+ <button id="voice">🔊 Үн: күйгүзүү</button>
+ <button id="stop">🔇 Үндү токтотуу</button>
+ <button id="clear">🗑 Чатты тазалоо</button>
+ <button id="reset">↻ Моделди кайра жүктөө</button>
+</div>
+
+</div>
+
+<footer>
+ TILYA AI PRO • KYRGYZ / RUSSIAN
+</footer>
+
+</div>
+
+<script type="module">
+import { pipeline, env }
+from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.0";
+
+const MODEL =
+"onnx-community/gemma-3-1b-it-ONNX-GQA";
+
+const chat = document.getElementById("chat");
+const input = document.getElementById("message");
+const lang = document.getElementById("lang");
+const statusText = document.getElementById("status");
+const bar = document.getElementById("bar");
+const progressText = document.getElementById("progressText");
+
+const loadBtn = document.getElementById("load");
+const sendBtn = document.getElementById("send");
+
+let generator = null;
+let loading = false;
+let speaking = true;
+let busy = false;
+let history = [];
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+const systemPrompt = `
+You are TILYA AI, a friendly, intelligent,
+helpful personal assistant.
+
+You speak natural Kyrgyz and Russian.
+If the user speaks Kyrgyz, answer in Kyrgyz.
+If the user speaks Russian, answer in Russian.
+
+Use natural language, clear explanations,
+and helpful detailed answers.
+
+Do not pretend to have internet access.
+Do not invent facts.
+`;
+
+function addMessage(text,type){
+ const div=document.createElement("div");
+ div.className="msg "+type;
+ div.textContent=text;
+ chat.appendChild(div);
+ chat.scrollTop=chat.scrollHeight;
+ return div;
+}
+
+function setStatus(text){
+ statusText.textContent="● "+text;
+}
+
+function speak(text){
+ if(!speaking || !("speechSynthesis" in window))return;
+
+ speechSynthesis.cancel();
+
+ const utterance=new SpeechSynthesisUtterance(text);
+ utterance.lang=lang.value==="ky"?"ky-KG":"ru-RU";
+ utterance.rate=0.92;
+
+ speechSynthesis.speak(utterance);
+}
+
+async function loadModel(){
+ if(loading || generator)return;
+
+ if(!navigator.gpu){
+  setStatus("Бул браузер WebGPU колдобойт");
+  addMessage(
+   "Ката: Телефондун браузеринде WebGPU жеткиликтүү эмес. Chrome жаңыртып, WebGPU колдоосун текшер.",
+   "bot"
+  );
+  return;
+ }
+
+ loading=true;
+ loadBtn.disabled=true;
+ setStatus("Gemma 3 1B жүктөлүп жатат...");
+ progressText.textContent="AI моделинин файлдары жүктөлүүдө...";
+
+ try{
+  generator=await pipeline(
+   "text-generation",
+   MODEL,
+   {
+    device:"webgpu",
+    dtype:"q4f16",
+    progress_callback:(progress)=>{
+     if(progress.progress!==undefined){
+      const value=Math.round(progress.progress);
+      bar.style.width=value+"%";
+      progressText.textContent=
+       (progress.file||"Gemma 3 1B")+" — "+value+"%";
+     }else if(progress.status){
+      progressText.textContent=progress.status;
+     }
+    }
+   }
+  );
+
+  setStatus("Gemma 3 1B даяр!");
+  progressText.textContent="AI ийгиликтүү ишке кирди.";
+  bar.style.width="100%";
+
+  addMessage(
+   "Салам! Gemma 3 1B модели ишке кирди. Эми мени менен сүйлөшө аласың!",
+   "bot"
+  );
+
+ }catch(error){
+  generator=null;
+  setStatus("Модель жүктөлгөн жок");
+  progressText.textContent="Ката: "+error.message;
+
+  addMessage(
+   "AI моделин иштетүүдө ката чыкты:\n"+
+   error.message+
+   "\n\nИнтернетти, WebGPU колдоосун жана телефондун бош эс тутумун текшер.",
+   "bot"
+  );
+
+ }finally{
+  loading=false;
+  loadBtn.disabled=false;
+ }
+}
+
+async function sendMessage(){
+ const text=input.value.trim();
+
+ if(!text || busy)return;
+
+ if(!generator){
+  addMessage(text,"user");
+  input.value="";
+  addMessage(
+   "Алгач GEMMA 3 1B — AI ИШТЕТҮҮ баскычын бас.",
+   "bot"
+  );
+  return;
+ }
+
+ addMessage(text,"user");
+ input.value="";
+
+ busy=true;
+ sendBtn.disabled=true;
+ setStatus("Ойлонуп жатам...");
+
+ const placeholder=addMessage("Жооп даярдалып жатат...","bot");
+
+ try{
+  const messages=[
+   {role:"system",content:systemPrompt},
+   ...history.slice(-8),
+   {role:"user",content:text}
+  ];
+
+  const result=await generator(messages,{
+   max_new_tokens:256,
+   do_sample:true,
+   temperature:0.7,
+   repetition_penalty:1.1
+  });
+
+  let answer="";
+
+  const generated=result[0].generated_text;
+
+  if(Array.isArray(generated)){
+   answer=generated[generated.length-1].content;
+  }else{
+   answer=String(generated).slice(text.length).trim();
+  }
+
+  if(!answer)answer="Жооп түзүлбөй калды. Кайра сурап көр.";
+
+  placeholder.textContent=answer;
+
+  history.push(
+   {role:"user",content:text},
+   {role:"assistant",content:answer}
+  );
+
+  history=history.slice(-16);
+
+  speak(answer);
+  setStatus("Даярмын");
+
+ }catch(error){
+  placeholder.textContent=
+   "Жооп түзүүдө ката кетти: "+error.message;
+  setStatus("Ката чыкты");
+ }finally{
+  busy=false;
+  sendBtn.disabled=false;
+  chat.scrollTop=chat.scrollHeight;
+ }
+}
+
+sendBtn.addEventListener("click",sendMessage);
+
+input.addEventListener("keydown",e=>{
+ if(e.key==="Enter")sendMessage();
+});
+
+loadBtn.addEventListener("click",loadModel);
+
+document.getElementById("voice").onclick=()=>{
+ speaking=!speaking;
+ document.getElementById("voice").textContent=
+ speaking?"🔊 Үн: күйгүзүү":"🔇 Үн: өчүк";
+};
+
+document.getElementById("stop").onclick=()=>{
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+ setStatus("Даярмын");
+};
+
+document.getElementById("clear").onclick=()=>{
+ chat.innerHTML="";
+ history=[];
+ addMessage("Чат тазаланды. Сүйлөшүүнү баштайлы!","bot");
+};
+
+document.getElementById("reset").onclick=async()=>{
+ if(busy)return;
+ generator=null;
+ history=[];
+ bar.style.width="0%";
+ setStatus("Модель кайра жүктөөгө даяр");
+ progressText.textContent="Gemma 3 1B";
+ addMessage("Модельди кайра жүктөө үчүн AI иштетүү баскычын бас.","bot");
+};
+
+document.getElementById("mic").onclick=()=>{
+ const SpeechRecognition=
+ window.SpeechRecognition||
+ window.webkitSpeechRecognition;
+
+ if(!SpeechRecognition){
+  setStatus("Микрофон колдоого алынбайт");
+  return;
+ }
+
+ const recognition=new SpeechRecognition();
+
+ recognition.lang=lang.value==="ky"?"ky-KG":"ru-RU";
+ recognition.continuous=false;
+ recognition.interimResults=false;
+
+ setStatus("Сени угуп жатам...");
+
+ recognition.onresult=(event)=>{
+  input.value=event.results[0][0].transcript;
+  sendMessage();
+ };
+
+ recognition.onerror=()=>{
+  setStatus("Микрофон уруксатын текшер");
+ };
+
+ recognition.onend=()=>{
+  if(!busy)setStatus("Даярмын");
+ };
+
+ try{
+  recognition.start();
+ }catch(error){
+  setStatus("Микрофонду кайра иштет");
+ }
+};
+
+lang.onchange=()=>{
+ input.placeholder=lang.value==="ky"
+ ?"Сурооңду жаз..."
+ :"Напишите сообщение...";
+};
+
+</script>
+</body>
+</html>
